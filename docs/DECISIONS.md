@@ -31,6 +31,7 @@ Where an ADR conflicts with this file, update the ADR. Do not reinterpret the de
 - Pre-labels can anchor the reviewer. Measure this: hide the pre-label on a random subset, report the agreement, and document the limitation.
 - Split by document family before any query generation, as in ADR-0007.
 - **Amendment, 2026-11-14 (product owner): hide the pre-label for every remaining relevance item.** The anchoring check showed agreement with the LLM of 98.8% on 160 test items with the pre-label shown, against 29.2% on 24 with it hidden. In most hidden disagreements the owner graded the passage more relevant than the LLM did. From now on `review val|test` hides every pre-label (`--show-prelabels` restores the old policy). Labels made with the pre-label shown are kept but reported separately as lower-trust. The randomised comparison uses only the original random fifth, which every record marks (`in_random_subset`, `blind_policy`). The temporal review keeps its 20% hidden subset.
+- **Note, 2026-12-25: the last 495 relevance labels (183 test, 312 validation) came through a spreadsheet, not the terminal.** The sheet showed no pre-label. The product owner reports answering most questions personally, one by one through an AI agent that filled in the sheet, and asking AI agents for the best choice on some they did not understand. The records carry `tool_version: label-sheet-v1`, `entry: spreadsheet-via-agent-interview` and no timing. Which rows had AI advice was not recorded, so describe the set as "labelled by the product owner, with AI advice on some items", not as purely human, and report these labels separately from the terminal ones. The 81 temporal decisions (D11) and 150 claim labels were collected the same way.
 
 **D3 — Langfuse**
 - The app must run with Langfuse unset. Masking is applied before data leaves the process. Add a test proving that no prompt or document text reaches the exporter.
@@ -46,6 +47,7 @@ Where an ADR conflicts with this file, update the ADR. Do not reinterpret the de
 - An LLM drafts the questions and gold answers from the public demo corpus only (D1). Each gold answer cites exact source spans: paper id, version and a verbatim quote that the tooling has checked against that version's text.
 - The product owner confirms, corrects or rejects every item. An item counts as gold only after review.
 - The D2 anchoring check applies: the draft answer is hidden on a random 20% of the items, and agreement is reported.
+- All 81 items were reviewed through the spreadsheet on 2026-12-25; see the note under D2.
 - Versions and dates come only from arXiv metadata. If the corpus lacks a kind of case, the report says so; no version or date is invented.
 
 **Limits on ModelMesh keys**

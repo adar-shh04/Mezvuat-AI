@@ -130,7 +130,7 @@ Each claim gets one status: `supported`, `partially_supported`, `unsupported`, `
   - `contradicted` if any span contradicts the claim;
   - otherwise `supported` if any span, or the joined premise, entails it;
   - otherwise `not_enough_info`.
-- **Thresholds:** there is no calibrated τ yet. Until `nli-calibrate` writes `data/domain/nli/v1/thresholds.json`, τ_e = τ_c = 0.5. Every answer states that this rule is "provisional: not calibrated", and so does `verification.nli_thresholds_calibrated`.
+- **Thresholds:** calibrated on 2026-12-25 (see "Calibration" below). Without a thresholds file, that is until `nli-calibrate` writes `data/domain/nli/v1/thresholds.json`, τ_e = τ_c = 0.5, and every answer states that this rule is "provisional: not calibrated", and so does `verification.nli_thresholds_calibrated`.
 
 **Statuses.** This refines the 2026-11-14 amendment.
 
@@ -192,7 +192,21 @@ Each claim gets one status: `supported`, `partially_supported`, `unsupported`, `
 - **Objective.** Macro-F1, among the points where the precision of `supported` is at least 0.9. A false "supported" hides a gap, so it is the costly error. Ties go to the stricter thresholds.
 - **Report.** Stratified 5-fold cross-validation, with the provisional rule for comparison.
 - **Output.** `thresholds.json`, which the API loads through `NLI_THRESHOLDS_FILE`, and `calibration_report.json`.
-- **Status.** It has been tested on synthetic labels only. **No threshold has been calibrated and none is claimed.**
+- **Status, 2026-11-16.** It had been tested on synthetic labels only, and no threshold was calibrated.
+- **Result, 2026-12-25.** Run once with the defaults above on the 150 owner labels (54 supported, 50 contradicted, 46 neutral). It chose **τ_e = 0.30 and τ_c = 0.95**, which replace the provisional 0.5 / 0.5.
+
+  | Measure | Provisional rule, all labels | Calibrated, 5-fold held-out |
+  |---|---|---|
+  | Macro-F1 | 0.687 | 0.732 |
+  | Accuracy | 0.693 | 0.733 |
+  | `supported` precision / recall | 0.897 / 0.481 | 0.879 / 0.537 |
+  | `contradicted` precision / recall | 0.783 / 0.940 | 0.868 / 0.920 |
+
+  - **The 0.9 precision target is met on the fitting data (0.906) but not held out (0.879).** That is 4 false "supported" out of 33, so the interval is wide.
+  - **Recall of `supported` is low.** Nearly half of the truly supported claims (25 of 54) come out as `not_enough_info`. Such claims therefore still need to be kept and marked as undecided, not dropped.
+  - **Most of the gain is in fewer false contradictions** (12 neutral pairs called contradicted before, 7 held out).
+  - Four of the five folds chose the same thresholds; one chose τ_e = 0.15.
+  - The pairs are built from paper sentences, not from claims an LLM wrote, so accuracy on real answers is still unmeasured. The labels were given by the owner, with AI advice on some items (D11).
 
 ## Consequences
 

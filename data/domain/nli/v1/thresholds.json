@@ -1,0 +1,8 @@
+{
+ "entailment": 0.3,
+ "contradiction": 0.95,
+ "calibrated": true,
+ "source": "nli-calibrate on 150 owner labels (review file 9ed9ba6f0085), 2026-12-25",
+ "model_id": "cross-encoder/nli-deberta-v3-small",
+ "revision": "fa2804872c3b4bd748f38c0185cc85775361e735"
+}

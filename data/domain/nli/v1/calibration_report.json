@@ -1,0 +1,172 @@
+{
+ "entailment": 0.3,
+ "contradiction": 0.95,
+ "calibrated": true,
+ "source": "nli-calibrate on 150 owner labels (review file 9ed9ba6f0085), 2026-12-25",
+ "objective": "macro-F1 over supported / contradicted / not_enough_info",
+ "min_supported_precision": 0.9,
+ "precision_target_met": true,
+ "labels": {
+  "contradicted": 50,
+  "not_enough_info": 46,
+  "supported": 54
+ },
+ "fit_on_all_labels": {
+  "n": 150,
+  "accuracy": 0.74,
+  "macro_f1": 0.7388,
+  "per_label": {
+   "supported": {
+    "precision": 0.9062,
+    "recall": 0.537,
+    "f1": 0.6744,
+    "support": 54.0
+   },
+   "contradicted": {
+    "precision": 0.8679,
+    "recall": 0.92,
+    "f1": 0.8932,
+    "support": 50.0
+   },
+   "not_enough_info": {
+    "precision": 0.5538,
+    "recall": 0.7826,
+    "f1": 0.6486,
+    "support": 46.0
+   }
+  },
+  "confusion_gold_by_predicted": {
+   "supported": {
+    "supported": 29,
+    "contradicted": 0,
+    "not_enough_info": 25
+   },
+   "contradicted": {
+    "supported": 0,
+    "contradicted": 46,
+    "not_enough_info": 4
+   },
+   "not_enough_info": {
+    "supported": 3,
+    "contradicted": 7,
+    "not_enough_info": 36
+   }
+  }
+ },
+ "provisional_rule_on_all_labels": {
+  "n": 150,
+  "accuracy": 0.6933,
+  "macro_f1": 0.6868,
+  "per_label": {
+   "supported": {
+    "precision": 0.8966,
+    "recall": 0.4815,
+    "f1": 0.6265,
+    "support": 54.0
+   },
+   "contradicted": {
+    "precision": 0.7833,
+    "recall": 0.94,
+    "f1": 0.8545,
+    "support": 50.0
+   },
+   "not_enough_info": {
+    "precision": 0.5082,
+    "recall": 0.6739,
+    "f1": 0.5794,
+    "support": 46.0
+   }
+  },
+  "confusion_gold_by_predicted": {
+   "supported": {
+    "supported": 26,
+    "contradicted": 1,
+    "not_enough_info": 27
+   },
+   "contradicted": {
+    "supported": 0,
+    "contradicted": 47,
+    "not_enough_info": 3
+   },
+   "not_enough_info": {
+    "supported": 3,
+    "contradicted": 12,
+    "not_enough_info": 31
+   }
+  }
+ },
+ "cross_validation": {
+  "folds": 5,
+  "seed": 13,
+  "held_out": {
+   "n": 150,
+   "accuracy": 0.7333,
+   "macro_f1": 0.7321,
+   "per_label": {
+    "supported": {
+     "precision": 0.8788,
+     "recall": 0.537,
+     "f1": 0.6667,
+     "support": 54.0
+    },
+    "contradicted": {
+     "precision": 0.8679,
+     "recall": 0.92,
+     "f1": 0.8932,
+     "support": 50.0
+    },
+    "not_enough_info": {
+     "precision": 0.5469,
+     "recall": 0.7609,
+     "f1": 0.6364,
+     "support": 46.0
+    }
+   },
+   "confusion_gold_by_predicted": {
+    "supported": {
+     "supported": 29,
+     "contradicted": 0,
+     "not_enough_info": 25
+    },
+    "contradicted": {
+     "supported": 0,
+     "contradicted": 46,
+     "not_enough_info": 4
+    },
+    "not_enough_info": {
+     "supported": 4,
+     "contradicted": 7,
+     "not_enough_info": 35
+    }
+   }
+  },
+  "thresholds_per_fold": [
+   {
+    "entailment": 0.15,
+    "contradiction": 0.95
+   },
+   {
+    "entailment": 0.3,
+    "contradiction": 0.95
+   },
+   {
+    "entailment": 0.3,
+    "contradiction": 0.95
+   },
+   {
+    "entailment": 0.3,
+    "contradiction": 0.95
+   },
+   {
+    "entailment": 0.3,
+    "contradiction": 0.95
+   }
+  ]
+ },
+ "model_id": "cross-encoder/nli-deberta-v3-small",
+ "revision": "fa2804872c3b4bd748f38c0185cc85775361e735",
+ "device": "cpu",
+ "scoring_seconds": 16.66,
+ "skipped": {},
+ "review_file_sha256": "9ed9ba6f00851e25ac05631dffe0cb074ced192da67d82ede788b47ca2a8db31"
+}

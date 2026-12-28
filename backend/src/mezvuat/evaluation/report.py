@@ -12,9 +12,13 @@ from typing import Any
 _METRICS = ("ndcg@10", "recall@10", "recall@100", "precision@10", "mrr@10")
 
 
-def _format_run(row: dict[str, Any]) -> str:
+def _metrics_of(runs: list[dict[str, Any]]) -> tuple[str, ...]:
+    return (*_METRICS, "judged@10") if all("judged@10" in r["metrics"] for r in runs) else _METRICS
+
+
+def _format_run(row: dict[str, Any], metrics: tuple[str, ...] = _METRICS) -> str:
     cells = [f"`{row['config']}`"]
-    for metric in _METRICS:
+    for metric in metrics:
         low, high = row["ci95"][metric]
         cells.append(f"{row['metrics'][metric]:.4f} ({low:.3f}, {high:.3f})")
     total = row["latency"].get("latency_total_p50_ms")
@@ -46,14 +50,15 @@ def render(summary_files: list[Path]) -> str:
         comparisons = [row for row in rows if "comparison" in row]
         if not runs:
             continue
+        metrics = _metrics_of(runs)
         lines += [
             f"## {path.stem}",
             "",
             f"Dataset `{runs[0]['dataset']}`, split `{runs[0]['split']}`, {runs[0]['n_queries']} queries.",
             "",
-            "| Config | " + " | ".join(_METRICS) + " | Latency p50 / p95 | MLflow run |",
-            "|---|" + "---|" * (len(_METRICS) + 2),
-            *[_format_run(row) for row in runs],
+            "| Config | " + " | ".join(metrics) + " | Latency p50 / p95 | MLflow run |",
+            "|---|" + "---|" * (len(metrics) + 2),
+            *[_format_run(row, metrics) for row in runs],
             "",
         ]
         if comparisons:

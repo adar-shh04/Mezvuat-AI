@@ -38,6 +38,12 @@ def ndcg_at_k(relevant: Mapping[str, int], ranked: Sequence[str], k: int) -> flo
     return dcg / idcg if idcg > 0 else 0.0
 
 
+def judged_at_k(relevant: Mapping[str, int], ranked: Sequence[str], k: int) -> float:
+    """Share of the top k that carries any label, grade 0 included. Shows how much of a ranking is guesswork."""
+    top = ranked[:k]
+    return sum(1 for doc in top if doc in relevant) / len(top) if top else 0.0
+
+
 DEFAULT_METRICS: tuple[str, ...] = (
     "recall@10",
     "recall@50",
@@ -52,7 +58,13 @@ DEFAULT_METRICS: tuple[str, ...] = (
 def per_query_metric(qrels: Qrels, run: Run, metric: str) -> dict[str, float]:
     name, _, cutoff = metric.partition("@")
     k = int(cutoff)
-    functions = {"recall": recall_at_k, "precision": precision_at_k, "mrr": mrr_at_k, "ndcg": ndcg_at_k}
+    functions = {
+        "recall": recall_at_k,
+        "precision": precision_at_k,
+        "mrr": mrr_at_k,
+        "ndcg": ndcg_at_k,
+        "judged": judged_at_k,
+    }
     fn = functions[name]
     return {qid: fn(qrels[qid], list(run.get(qid, ())), k) for qid in qrels}
 

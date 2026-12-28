@@ -1,4 +1,4 @@
-"""Retrieval experiments over BEIR datasets, run through the production pipeline and logged to MLflow."""
+"""Retrieval experiments over BEIR or the domain dataset, run through the production pipeline and logged to MLflow."""
 
 from __future__ import annotations
 
@@ -19,9 +19,9 @@ import numpy as np
 import yaml
 
 from mezvuat.core.config import get_settings
-from mezvuat.evaluation.beir import BeirDataset, download_dataset, load_dataset, split_dev_from_train
+from mezvuat.evaluation import domain
+from mezvuat.evaluation.experiment_data import EXPERIMENT_WORKSPACE, ExperimentData, load_beir, load_domain
 from mezvuat.evaluation.metrics import (
-    DEFAULT_METRICS,
     bootstrap_ci,
     evaluate,
     paired_comparison,
@@ -33,11 +33,9 @@ from mezvuat.persistence.qdrant import DensePoint, QdrantDenseIndex
 from mezvuat.retrieval.fusion import DEFAULT_RRF_K
 from mezvuat.retrieval.lexical import Bm25Index
 from mezvuat.retrieval.pipeline import RetrievalConfig, RetrievalPipeline
-from mezvuat.retrieval.types import ChunkPayload, ChunkRecord, Filters, RetrievalMode, ScoredChunk
+from mezvuat.retrieval.types import DenseRetriever, Filters, RetrievalMode, ScoredChunk
 
 log = logging.getLogger("mezvuat.exp")
-EXPERIMENT_WORKSPACE = "experiment"
-_NO_FILTERS = Filters(exclude_section_kinds=frozenset())
 
 
 @dataclass(frozen=True)
@@ -78,11 +76,12 @@ def load_spec(path: Path) -> ExperimentSpec:
     return ExperimentSpec(**data)
 
 
-def _qrels_for_split(dataset: BeirDataset, split: str, seed: int) -> dict[str, dict[str, int]]:
-    if split == "dev":
-        _, dev = split_dev_from_train(dataset.qrels["train"], seed=seed)
-        return dev
-    return dataset.qrels[split]
+def load_data(spec: ExperimentSpec) -> ExperimentData:
+    if spec.dataset == domain.DATASET_VERSION:
+        from mezvuat.evaluation.dataset_cli import DATASET_DIR, ensure_corpus
+
+        return load_domain(ensure_corpus(), DATASET_DIR, spec.split)
+    return load_beir(spec.dataset, spec.split, root=_cache_root() / "beir", seed=spec.seed)
 
 
 class _SingleIndexLexical:
@@ -91,45 +90,6 @@ class _SingleIndexLexical:
 
     def search(self, workspace_id: str, query: str, k: int, filters: Filters) -> list[ScoredChunk]:
         return self._index.search(query, k, filters)
-
-
-class _CorpusStore:
-    """The BEIR corpus as a ChunkStore: a real data source for experiments, not a stand-in."""
-
-    def __init__(self, dataset: BeirDataset) -> None:
-        self._records = {
-            doc.doc_id: ChunkRecord(
-                chunk_id=doc.doc_id,
-                workspace_id=EXPERIMENT_WORKSPACE,
-                document_id=doc.doc_id,
-                document_version_id=doc.doc_id,
-                text=doc.full_text,
-                text_sha256=doc.doc_id,  # corpus ids are unique documents; no cross-version collapse applies
-                embed_text=doc.full_text,
-                ordinal=0,
-                char_start=0,
-                char_end=len(doc.full_text),
-                page_start=None,
-                page_end=None,
-                section_path=(),
-                section_kind="body",
-            )
-            for doc in dataset.corpus.values()
-        }
-
-    def get_many(self, workspace_id: str, chunk_ids: list[str]) -> dict[str, ChunkRecord]:
-        return {cid: self._records[cid] for cid in chunk_ids if cid in self._records}
-
-
-def _payload(doc_id: str) -> ChunkPayload:
-    return ChunkPayload(
-        chunk_id=doc_id,
-        document_id=doc_id,
-        document_version_id=doc_id,
-        is_latest_version=True,
-        published_at=None,
-        section_kind="body",
-    )
 
 
 def _cache_root() -> Path:
@@ -154,34 +114,37 @@ def _collection(dataset: str, model_id: str) -> str:
 
 
 def build_dense_index(
-    dataset: BeirDataset, embedder: SentenceTransformerEmbedder
-) -> tuple[QdrantDenseIndex, dict[str, float]]:
-    """Embed the corpus and load it into Qdrant, reusing a complete collection and its recorded cost."""
+    data: ExperimentData, embedder: SentenceTransformerEmbedder
+) -> tuple[DenseRetriever, dict[str, float]]:
+    """Embed the corpus into an in-memory exact index, or into Qdrant, where a complete collection is reused."""
     import torch
 
-    index = QdrantDenseIndex.from_settings(get_settings(), _collection(dataset.name, embedder.spec.model_id))
-    index.ensure_collection(embedder.dim)
-    cost_file = _cache_root() / "exp-cost" / f"{dataset.name}__{embedder.spec.model_id.replace('/', '_')}.json"
-    if index.count(EXPERIMENT_WORKSPACE) == len(dataset.corpus) and cost_file.exists():
-        return index, json.loads(cost_file.read_text(encoding="utf-8"))
-    doc_ids = sorted(dataset.corpus)
+    index: QdrantDenseIndex | None = None
+    cost_file = _cache_root() / "exp-cost" / f"{data.name}__{embedder.spec.model_id.replace('/', '_')}.json"
+    if not data.exact_dense:
+        index = QdrantDenseIndex.from_settings(get_settings(), _collection(data.name, embedder.spec.model_id))
+        index.ensure_collection(embedder.dim)
+        if index.count(EXPERIMENT_WORKSPACE) == len(data.doc_ids) and cost_file.exists():
+            return index, json.loads(cost_file.read_text(encoding="utf-8"))
     if torch.cuda.is_available():
         torch.cuda.reset_peak_memory_stats()
     start = time.perf_counter()
-    vectors = embedder.embed_documents([dataset.corpus[d].full_text for d in doc_ids])
+    vectors = embedder.embed_documents(data.embed_texts)
     embed_seconds = time.perf_counter() - start
-    index.upsert(
-        [
-            DensePoint(EXPERIMENT_WORKSPACE, _payload(doc_id), [float(x) for x in vector])
-            for doc_id, vector in zip(doc_ids, vectors, strict=True)
-        ]
-    )
     cost = {
         "indexing_seconds": embed_seconds,
-        "chunks_per_second": len(doc_ids) / embed_seconds,
-        "n_chunks": float(len(doc_ids)),
+        "chunks_per_second": len(data.doc_ids) / embed_seconds,
+        "n_chunks": float(len(data.doc_ids)),
         "peak_vram_mb": (torch.cuda.max_memory_allocated() / 2**20) if torch.cuda.is_available() else 0.0,
     }
+    if index is None:
+        return domain.ExactDenseIndex(data.doc_ids, vectors, [p.section_kind for p in data.payloads]), cost
+    index.upsert(
+        [
+            DensePoint(EXPERIMENT_WORKSPACE, payload, [float(x) for x in vector])
+            for payload, vector in zip(data.payloads, vectors, strict=True)
+        ]
+    )
     cost_file.parent.mkdir(parents=True, exist_ok=True)
     cost_file.write_text(json.dumps(cost), encoding="utf-8")
     return index, cost
@@ -210,19 +173,12 @@ def run_experiment(spec: ExperimentSpec, *, artifact_root: Path) -> list[dict[st
     import mlflow
 
     device = resolve_device(spec.device)
-    data_root = _cache_root() / "beir"
-    directory, zip_sha = download_dataset(spec.dataset, data_root)
-    dataset = load_dataset(directory, spec.dataset)
-    qrels = _qrels_for_split(dataset, spec.split, spec.seed)
-    log.info("dataset ready", extra={"dataset": spec.dataset, "split": spec.split, "n_queries": len(qrels)})
-
-    lexical_index = Bm25Index.build(
-        [_payload(doc_id) for doc_id in sorted(dataset.corpus)],
-        [dataset.corpus[doc_id].full_text for doc_id in sorted(dataset.corpus)],
-    )
-    store = _CorpusStore(dataset)
+    data = load_data(spec)
+    qrels = data.qrels
+    log.info("dataset ready", extra={"dataset": data.name, "split": spec.split, "n_queries": len(qrels)})
+    lexical_index = Bm25Index.build(data.payloads, data.lexical_texts)
     embedders: dict[str, SentenceTransformerEmbedder] = {}
-    dense_indexes: dict[str, tuple[QdrantDenseIndex, dict[str, float]]] = {}
+    dense_indexes: dict[str, tuple[DenseRetriever, dict[str, float]]] = {}
     rerankers: dict[str, CrossEncoderReranker] = {}
 
     mlflow.set_experiment(spec.mlflow_experiment)
@@ -235,7 +191,7 @@ def run_experiment(spec: ExperimentSpec, *, artifact_root: Path) -> list[dict[st
         if needs_dense and embedder_id is None:
             raise ValueError(f"config {config.name} needs an embedder")
         query_embedder: SentenceTransformerEmbedder | None = None
-        dense: QdrantDenseIndex | None = None
+        dense: DenseRetriever | None = None
         cost: dict[str, float] = {}
         if needs_dense and embedder_id is not None:
             if embedder_id not in embedders:
@@ -247,7 +203,7 @@ def run_experiment(spec: ExperimentSpec, *, artifact_root: Path) -> list[dict[st
                 )
             query_embedder = embedders[embedder_id]
             if embedder_id not in dense_indexes:
-                dense_indexes[embedder_id] = build_dense_index(dataset, query_embedder)
+                dense_indexes[embedder_id] = build_dense_index(data, query_embedder)
             dense, cost = dense_indexes[embedder_id]
         reranker: CrossEncoderReranker | None = None
         if config.mode == "hybrid_rrf_rerank":
@@ -265,7 +221,7 @@ def run_experiment(spec: ExperimentSpec, *, artifact_root: Path) -> list[dict[st
             lexical=_SingleIndexLexical(lexical_index),
             dense=dense if dense is not None else _NoDense(),
             embedder=query_embedder if query_embedder is not None else _NoEmbedder(),
-            store=store,
+            store=data.store,
             reranker=reranker,
         )
         retrieval_config = RetrievalConfig(
@@ -273,27 +229,27 @@ def run_experiment(spec: ExperimentSpec, *, artifact_root: Path) -> list[dict[st
             candidate_depth=max(config.candidate_depth, spec.k),
             rerank_depth=config.rerank_depth,
             rrf_k=config.rrf_k,
-            collapse_duplicates=False,
+            collapse_duplicates=data.collapse_duplicates,
         )
         run: dict[str, list[tuple[str, float]]] = {}
         timings: dict[str, list[float]] = {}
         for query_id in sorted(qrels):
             result = pipeline.retrieve(
                 EXPERIMENT_WORKSPACE,
-                dataset.queries[query_id],
+                data.queries[query_id],
                 k=spec.k,
                 config=retrieval_config,
-                filters=_NO_FILTERS,
+                filters=data.filters,
             )
             run[query_id] = [(e.chunk.chunk_id, e.score) for e in result.evidence]
             for stage, milliseconds in result.timings_ms.items():
                 timings.setdefault(stage, []).append(milliseconds)
 
         ranked = {query_id: [doc for doc, _ in rows] for query_id, rows in run.items()}
-        metrics = evaluate(qrels, ranked, DEFAULT_METRICS)
+        metrics = evaluate(qrels, ranked, data.metrics)
         table: dict[str, dict[str, float]] = {query_id: {} for query_id in qrels}
         confidence: dict[str, tuple[float, float]] = {}
-        for metric in DEFAULT_METRICS:
+        for metric in data.metrics:
             values = per_query_metric(qrels, ranked, metric)
             for query_id, value in values.items():
                 table[query_id][metric] = value
@@ -305,10 +261,11 @@ def run_experiment(spec: ExperimentSpec, *, artifact_root: Path) -> list[dict[st
                 {
                     **{f"config.{k}": str(v) for k, v in asdict(config).items()},
                     "dataset": spec.dataset,
-                    "dataset_zip_sha256": zip_sha,
+                    data.digest_param: data.digest,
+                    **data.extra_params,
                     "split": spec.split,
                     "n_queries": len(qrels),
-                    "n_docs": len(dataset.corpus),
+                    "n_docs": len(data.doc_ids),
                     "seed": spec.seed,
                     "device": device,
                     "git_sha": git_sha,
@@ -331,7 +288,7 @@ def run_experiment(spec: ExperimentSpec, *, artifact_root: Path) -> list[dict[st
             directory_out = artifact_root / active.info.run_id
             directory_out.mkdir(parents=True, exist_ok=True)
             write_run_file(directory_out / "run.trec", run, config.name)
-            write_per_query(directory_out / "per_query.csv", table, DEFAULT_METRICS)
+            write_per_query(directory_out / "per_query.csv", table, data.metrics)
             (directory_out / "config.json").write_text(json.dumps(asdict(config), indent=1), encoding="utf-8")
             mlflow.log_artifacts(str(directory_out))
             summaries.append(
@@ -345,6 +302,7 @@ def run_experiment(spec: ExperimentSpec, *, artifact_root: Path) -> list[dict[st
                     "ci95": confidence,
                     "latency": latency,
                     "cost": cost,
+                    data.digest_param: data.digest,
                 }
             )
             log.info("config finished", extra={"config": config.name, "metrics": metrics})

@@ -173,6 +173,30 @@ That makes 752 items, at a median of 177 words each.
 - Pooling depth is shallow (8 passages per query).
 - Passages outside the pool count as non-relevant, which favours the four pooled systems.
 
+## Amendment, 2026-12-29: first results on the domain dataset
+
+All 752 pooled passages now have an owner label. `m3_domain_val_retrievers.yaml` and `m3_domain_test_retrievers.yaml` were committed before either was run, val was run first and changed nothing, and test was run once. Full tables: `docs/eval/retrieval_report.md`.
+
+| nDCG@10 | val (39) | test (55) |
+|---|---|---|
+| bm25 | 0.840 | 0.822 |
+| dense | 0.638 | 0.677 |
+| hybrid_rrf | 0.779 | 0.828 |
+| hybrid_rrf + MiniLM reranker | 0.857 | 0.835 |
+| hybrid_rrf + bge-reranker-base | 0.829 | 0.853 |
+
+**What the test split supports**
+- **Hybrid beats dense alone:** +0.150 (95% CI +0.094 to +0.212).
+- **Hybrid against bm25 is inconclusive:** +0.006 (-0.049 to +0.059).
+- **Neither reranker shows a clear gain over hybrid:** MiniLM +0.007 (-0.058 to +0.068), bge +0.026 (-0.028 to +0.078). MiniLM's larger gain on val (+0.077) did not repeat.
+
+**How to read it**
+- With 55 questions, differences below about 0.07 to 0.09 cannot be detected, so "inconclusive" does not mean "equal".
+- About half of each system's top 10 has no label (`judged@10` 0.52 to 0.58) and counts as not relevant. Recall is relative to the pool, which hybrid search helped to build, so its recall@100 of 1.0 is not evidence of finding everything.
+- MiniLM was not one of the pooled systems, so missing labels may hurt it more than bge.
+- The questions were written by an LLM from single passages. They can share wording with their source despite the overlap limit, which favours bm25.
+- Dense search here is exact and in memory, without Qdrant. The laptop's GPU was slowing itself down for heat and power around these runs, so the latency figures are not comparable with the earlier experiments.
+
 ## Consequences
 
 - Human labelling effort is the main cost, and the main blocker for M3.

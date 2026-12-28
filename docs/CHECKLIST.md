@@ -17,8 +17,8 @@ Mezvuat is finished when every box is ticked. A box is ticked only when the resu
 ## Measure
 
 - [x] Search test reads the owner's labels
-- [ ] Search quality on the validation questions
-- [ ] Search quality on the held-out test questions, run once
+- [x] Search quality on the validation questions
+- [x] Search quality on the held-out test questions, run once
 - [ ] Reranker fine-tuning experiment, reported either way (M9)
 - [ ] Answer quality on the reviewed temporal questions (M6)
 
